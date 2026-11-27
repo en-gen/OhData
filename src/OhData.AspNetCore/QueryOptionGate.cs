@@ -787,6 +787,17 @@ internal static class QueryOptionGate
     {
         if (clause is null) return null;
 
+        // #751: Nav/$ref and Nav/$count derive from ExpandedReferenceSelectItem, not from the navigation
+        // item, so no expand walk sees them; refuse them rather than answer 200 with the nav absent.
+        foreach (ExpandedReferenceSelectItem refItem in clause.SelectedItems.OfType<ExpandedReferenceSelectItem>())
+        {
+            if (refItem is ExpandedNavigationSelectItem) continue;
+            string refNav = refItem.PathToNavigationProperty.FirstSegment.Identifier;
+            string segment = refItem is ExpandedCountSelectItem ? "$count" : "$ref";
+            return OhDataEndpointFactory.ODataError(501, "UnsupportedQueryOption",
+                $"The query option '{segment}' inside '$expand' on the navigation '{refNav}' is not supported.");
+        }
+
         foreach (ExpandedNavigationSelectItem item in clause.SelectedItems.OfType<ExpandedNavigationSelectItem>())
         {
             string nav = item.PathToNavigationProperty.FirstSegment.Identifier;
