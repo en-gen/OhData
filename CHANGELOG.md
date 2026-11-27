@@ -807,6 +807,10 @@ status codes or headers.
 
 ### Fixed
 
+- **`$expand=Nav/$ref` and `$expand=Nav/$count` were silently dropped (#751).**
+  Both answered `200` with the navigation missing from every row. They are now refused with
+  `501 UnsupportedQueryOption` before any handler runs, on the collection, single-entity and `GetAll`
+  routes and at any expand depth (OData Part 1 §9.3.1, §11.2.5).
 - **A nested `$search` inside `$expand` was silently dropped (#754).**
   `$expand=Lines($search=x)` answered `200` with every child on a delegate navigation, and on other
   navigations either every child or none. It is now refused with `501 UnsupportedQueryOption` before any

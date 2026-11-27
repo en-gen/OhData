@@ -207,6 +207,7 @@ A pushed (delegate-less) `$expand` honors the nested options of the expanded col
 | **nested `$expand`** — `Children($expand=Grandkids)` | ✅ | multi-level pushdown: folded into the same query as an `Include`→`ThenInclude` JOIN when every level is delegate-less (see [Multi-level `$expand`](#multi-level-expand-and-levels) below) |
 | `$levels` — `Children($levels=2)` / `Children($levels=max)` | ✅ | recursive self-referential expand, bounded by `MaxExpansionDepth`; may carry `$filter`/`$orderby`/`$skip`/`$top`/`$count`/`$select`, applied at **every** level (see below) |
 | `$search` — `Children($search=x)` | ❌ refused | `501` `UnsupportedQueryOption` before any handler runs, on every navigation |
+| `Children/$ref` / `Children/$count` (as the expand item itself) | ❌ refused | `501` `UnsupportedQueryOption` before any handler runs, on every navigation and at every depth |
 | `$compute` / `$apply` | ❌ (deferred) | not implemented on the pushdown path |
 
 A deferred nested option is not an error: the request still returns `200`, but the delegate-less navigation that carried it stays EDM-only for that request — the framework doesn't load it via pushdown, though whatever the handler's own query already populated (or didn't) is what serializes (see the caveat above). Nested options on a **delegate-backed** navigation follow the delegate path and are subject to that path's own support (see [navigation-routing.md](navigation-routing.md)); they never engage pushdown. <a id="nested-options-on-a-delegate-backed-navigation"></a>
