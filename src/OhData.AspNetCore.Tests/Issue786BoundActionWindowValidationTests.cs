@@ -240,6 +240,37 @@ public class Issue786BoundActionWindowValidationTests
         Assert.Equal(expected, r.StatusCode);
         Assert.Equal(0, Za786ResourceProfile.Calls);
     }
+
+    // The resource filter also precedes the sigil gate (first statement of the lambda): a missing
+    // entity with an unsupported option answers 404, not the gate's refusal. Characterization.
+    [Fact]
+    public async Task RequireResource_MissingEntity_WithUnsupportedOption_Answers404_BeforeTheSigilGate()
+    {
+        Za786ResourceProfile.Calls = 0;
+        await using TestFixture fx = await ResourceAuthTestHost.BuildAsync(
+            o => o.AddEntitySetProfile<Za786ResourceProfile>());
+
+        using var req = new HttpRequestMessage(HttpMethod.Post, "/odata/Za786Res(999)/Touch?$filter=x") { Content = Json() };
+        req.Headers.Add(PerOpAuthHandler.IdentityHeader, "alice");
+        using HttpResponseMessage r = await fx.Client.SendAsync(req);
+
+        Assert.Equal(HttpStatusCode.NotFound, r.StatusCode);
+        Assert.Equal(0, Za786ResourceProfile.Calls);
+    }
+
+    // Without RequireResource the sigil gate is the lambda's first statement, so an unsupported
+    // option is refused before the window is validated. Characterization.
+    [Fact]
+    public async Task SigilGate_PrecedesTheWindowCheck_OnAnEntityAction()
+    {
+        Za786EtagProfile.EntCalls = 0;
+        await using TestFixture fx = await TestHostBuilder.BuildAsync(o => o.AddEntitySetProfile<Za786EtagProfile>());
+
+        using HttpResponseMessage r = await fx.Client.PostAsync("/odata/Za786Etags(1)/Touch?$top=abc&$filter=x", Json());
+
+        Assert.Equal(HttpStatusCode.NotImplemented, r.StatusCode);
+        Assert.Equal(0, Za786EtagProfile.EntCalls);
+    }
 }
 
 internal sealed class Za786ResourceProfile : EntitySetProfile<int, ResOwnedItem>
