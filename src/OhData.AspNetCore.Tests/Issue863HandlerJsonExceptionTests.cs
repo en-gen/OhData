@@ -102,7 +102,7 @@ public class Issue863HandlerJsonExceptionTests
         await using var fx = await BuildAsync(policy);
         Reset();
 
-        var response = await fx.Client.PutAsync("/odata/Issue863Items(1)", Json("{\"id\":1,\"name\":\"x\"}"));
+        using var response = await fx.Client.PutAsync("/odata/Issue863Items(1)", Json("{\"id\":1,\"name\":\"x\"}"));
 
         await AssertServerFault(response, Issue863Profile.PutMessage);
         Assert.Equal(1, Issue863Profile.Calls[1]);
@@ -115,7 +115,7 @@ public class Issue863HandlerJsonExceptionTests
         await using var fx = await BuildAsync(policy);
         Reset();
 
-        var response = await fx.Client.PutAsync("/odata/Issue863Items(99)", Json("{\"id\":99,\"name\":\"x\"}"));
+        using var response = await fx.Client.PutAsync("/odata/Issue863Items(99)", Json("{\"id\":99,\"name\":\"x\"}"));
 
         await AssertServerFault(response, Issue863Profile.PostMessage);
         Assert.Equal(1, Issue863Profile.Calls[0]);
@@ -128,7 +128,7 @@ public class Issue863HandlerJsonExceptionTests
         await using var fx = await BuildAsync(policy);
         Reset();
 
-        var response = await fx.Client.PatchAsync("/odata/Issue863Items(1)", Json("{\"name\":\"x\"}"));
+        using var response = await fx.Client.PatchAsync("/odata/Issue863Items(1)", Json("{\"name\":\"x\"}"));
 
         await AssertServerFault(response, Issue863Profile.PatchMessage);
         Assert.Equal(1, Issue863Profile.Calls[2]);
@@ -140,10 +140,10 @@ public class Issue863HandlerJsonExceptionTests
         await using var fx = await BuildAsync(null);
         Reset();
 
-        var post = await fx.Client.PostAsync("/odata/Issue863Items", Json("{\"id\":5,\"name\":\"x\"}"));
-        var putCreate = await fx.Client.PutAsync("/odata/Issue863Items(99)", Json("{\"id\":99,\"name\":\"x\"}"));
-        var put = await fx.Client.PutAsync("/odata/Issue863Items(1)", Json("{\"id\":1,\"name\":\"x\"}"));
-        var patch = await fx.Client.PatchAsync("/odata/Issue863Items(1)", Json("{\"name\":\"x\"}"));
+        using var post = await fx.Client.PostAsync("/odata/Issue863Items", Json("{\"id\":5,\"name\":\"x\"}"));
+        using var putCreate = await fx.Client.PutAsync("/odata/Issue863Items(99)", Json("{\"id\":99,\"name\":\"x\"}"));
+        using var put = await fx.Client.PutAsync("/odata/Issue863Items(1)", Json("{\"id\":1,\"name\":\"x\"}"));
+        using var patch = await fx.Client.PatchAsync("/odata/Issue863Items(1)", Json("{\"name\":\"x\"}"));
 
         string postBody = await AssertServerFault(post, Issue863Profile.PostMessage);
         Assert.Equal(2, Issue863Profile.Calls[0]); // collection POST and the upsert create
@@ -163,8 +163,8 @@ public class Issue863HandlerJsonExceptionTests
         await using var fx = await BuildAsync(null);
         Reset();
 
-        var request = new HttpRequestMessage(new HttpMethod(method), "/odata/Issue863Items(1)") { Content = Json(payload) };
-        var response = await fx.Client.SendAsync(request);
+        using var request = new HttpRequestMessage(new HttpMethod(method), "/odata/Issue863Items(1)") { Content = Json(payload) };
+        using var response = await fx.Client.SendAsync(request);
 
         string body = await response.Content.ReadAsStringAsync();
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
@@ -182,9 +182,9 @@ public class Issue863HandlerJsonExceptionTests
         await using var fx = await TestHostBuilder.BuildAsync(o => o.AddEntitySetProfile<Issue863EtagProfile>());
         Array.Clear(Issue863EtagProfile.Calls);
 
-        var request = new HttpRequestMessage(new HttpMethod(method), "/odata/Issue863EtagItems(1)") { Content = Json(payload) };
+        using var request = new HttpRequestMessage(new HttpMethod(method), "/odata/Issue863EtagItems(1)") { Content = Json(payload) };
         if (header.Length > 0) request.Headers.TryAddWithoutValidation(header, value);
-        var response = await fx.Client.SendAsync(request);
+        using var response = await fx.Client.SendAsync(request);
 
         string body = await response.Content.ReadAsStringAsync();
         Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
@@ -226,9 +226,9 @@ public class Issue863HandlerJsonExceptionTests
         try
         {
             Issue863Faults.Ctor = true;
-            var post = await fx.Client.PostAsync("/odata/Issue863Faults", Json("{\"id\":5,\"name\":\"x\"}"));
-            var put = await fx.Client.SendAsync(Write("PUT", "1"));
-            var patch = await fx.Client.SendAsync(Write("PATCH", "1"));
+            using var post = await fx.Client.PostAsync("/odata/Issue863Faults", Json("{\"id\":5,\"name\":\"x\"}"));
+            using var put = await fx.Client.SendAsync(Write("PUT", "1"));
+            using var patch = await fx.Client.SendAsync(Write("PATCH", "1"));
 
             await AssertGenericServerFault(post, Issue863Faults.CtorMessage);
             await AssertGenericServerFault(put, Issue863Faults.CtorMessage);
