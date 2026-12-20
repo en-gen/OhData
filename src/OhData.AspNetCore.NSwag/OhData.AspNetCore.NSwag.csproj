@@ -27,7 +27,7 @@
 	</ItemGroup>
 
 	<ItemGroup>
-		<PackageReference Include="NSwag.Generation.AspNetCore" Version="[14.*, 15)" />
+		<PackageReference Include="NSwag.Generation.AspNetCore" Version="[14.7.1, 15)" />
 	</ItemGroup>
 
 </Project>

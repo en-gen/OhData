@@ -11,15 +11,16 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
-## [1.8.0] - 2026-11-27
+## [1.8.0] - YYYY-MM-DD (release day to be set)
 
 1.8.0 is 1.7.0 plus `ConfigureExceptions` and the restore fix below. The public API change is additive only: no member is removed or changed (package validation runs
 against the 1.7.0 packages). The new public surface is `OhDataResult`, `OhDataExceptionContext<TModel>`,
 `IExceptionMappingBuilder<TModel>` and the protected `EntitySetProfile.ConfigureExceptions`. The target frameworks are
 `net8.0` and `net10.0` as before, and `Microsoft.AspNetCore.OData` and `Microsoft.OData.ModelBuilder`
-keep their ranges. The packages' floating dependency ranges resolve at pack time, so the floors in
-the 1.8.0 nuspecs are higher than 1.7.0's: `NSwag.Generation.AspNetCore` `14.8.0`,
-`Swashbuckle.AspNetCore.SwaggerGen` `10.3.1` and `Microsoft.AspNetCore.OpenApi` `10.0.15`.
+keep their ranges. The dependency floors are unchanged from 1.7.0: `Microsoft.AspNetCore.OpenApi` `10.0.11`,
+`NSwag.Generation.AspNetCore` `14.7.1` and `Swashbuckle.AspNetCore.SwaggerGen` `10.2.3`. The three packages
+now state those lower bounds explicitly instead of floating, so the packed floor no longer moves with
+whatever is newest on the day of packing.
 
 ### Added
 
@@ -76,8 +77,8 @@ the 1.8.0 nuspecs are higher than 1.7.0's: `NSwag.Generation.AspNetCore` `14.8.0
   because the package's direct `Microsoft.OpenApi` `[2.12.2, 3.0.0)` reference sat below the
   `>= 2.13.0` that `Microsoft.AspNetCore.OpenApi` 10.0.15 requires. The direct reference is gone;
   `Microsoft.OpenApi` now arrives only through `Microsoft.AspNetCore.OpenApi`.
-  The package's floor on `Microsoft.AspNetCore.OpenApi` is now `[10.0.15, 11.0.0)`; a consumer
-  pinned to an earlier 10.0.x of it must move to 10.0.15 or later.
+  The floor on `Microsoft.AspNetCore.OpenApi` stays `[10.0.11, 11.0.0)`; `Microsoft.OpenApi` resolves to
+  `2.7.5` there, the version that fixes GHSA-v5pm-xwqc-g5wc.
 
 ### Build
 
