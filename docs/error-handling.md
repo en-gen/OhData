@@ -92,8 +92,8 @@ not know what `DbUpdateConcurrencyException` is. You name the type; it only maps
 
 Declare the same rules every time, in one of two places:
 
-- **In the constructor.** The rules run on the current request's profile instance, so they may read anything the constructor was given, the scoped `AppDb db` above included.
-- **In `AdvancedConfigure`.** The rules exist only on the instance built at startup and run there, so they must not read request-scoped state.
+- **In the constructor, unconditionally.** The rules run on the current request's profile instance, so they may read anything the constructor was given, the scoped `AppDb db` above included.
+- **In `AdvancedConfigure`.** The rules exist only on the instance built at startup and run there, so they must not read request-scoped state. They run only when the request's instance declares no rules of its own (see the table).
 
 Avoid declaring rules under a condition that can differ between startup and a request. Which rules apply then depends on both instances:
 
