@@ -4419,11 +4419,8 @@ internal static class ExpandEngine
         IEdmModel model, int? maxExpandTop, ODataQuerySettings binderSettings)
         where TModel : class
     {
-        // #740: when an expand reaches a polymorphic target the rows are read untracked. Tracked
-        // queries run relationship fixup across everything they load, so a row that a filtered Include
-        // excluded can still be wired back into the collection by fixup when another path loaded it
-        // (a self-referential $levels branch loads the same rows as roots). Reads never save, and the
-        // serializer works on the materialized graph, so nothing needs the change tracker.
+        // #740/#925: read untracked, so EF fixup cannot re-attach rows a filtered Include excluded
+        // (a self-referential branch loads the same rows as roots). Reads never save.
         if (ReachesPolymorphicTarget(engaged, model)
             && includeMethod.DeclaringType?.GetMethods(BindingFlags.Public | BindingFlags.Static)
                 .FirstOrDefault(m => m.Name == "AsNoTracking" && m.IsGenericMethodDefinition
