@@ -818,6 +818,9 @@ status codes or headers.
   `$select` beside such an expand keeps the navigation populated. The Include path's `ThenInclude` also
   picks its overload by the previous navigation's shape, so a reference navigation with a nested
   collection (and the reverse) no longer answers `500` (#900).
+  **BREAKING:** `$levels` under a polymorphic target or root answers `400` where it answered `200` with the
+  derived members missing. Write the levels out as a nested `$expand` instead, for example
+  `Kids($expand=Buddies($expand=Buddies))`.
 - **`$select` and `$expand` dropped every multi-word property under a snake_case or kebab-case naming policy (#768).**
   The selected names are EDM identifiers (`FirstName`) and the payload keys are policy-converted (`first_name`);
   they were compared case-insensitively, which only lines up for camelCase, so `$select=FirstName` answered `200`

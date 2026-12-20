@@ -168,8 +168,7 @@ public sealed class V740OwnerProfile : EntitySetProfile<int, V740Owner>
 
 /// <summary>
 /// #740 - an expanded navigation whose TARGET is a TPH hierarchy keeps its derived members and
-/// <c>@odata.type</c>. The #529 fix refused the member-init projection for a polymorphic ROOT only;
-/// the same projection one level down rebuilt each derived child as the declared type.
+/// <c>@odata.type</c>, at every depth.
 /// </summary>
 public sealed class Issue740PolymorphicExpandPushdownTests
 {

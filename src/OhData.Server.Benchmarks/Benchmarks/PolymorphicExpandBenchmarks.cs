@@ -20,14 +20,14 @@ namespace OhData.Server.Benchmarks.Benchmarks;
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "$kind")]
 [JsonDerivedType(typeof(PolyDerivedKid), "d")]
-internal class PolyKid
+public class PolyKid
 {
     public int Id { get; set; }
     public int ParentId { get; set; }
     public string Name { get; set; } = "";
 }
 
-internal sealed class PolyDerivedKid : PolyKid
+public sealed class PolyDerivedKid : PolyKid
 {
     public string Sparkle { get; set; } = "";
 }
@@ -80,10 +80,8 @@ internal sealed class PolyParentProfile : EntitySetProfile<int, PolyParent>
 }
 
 /// <summary>
-/// #740: what serving an expanded navigation whose TARGET is a TPH hierarchy through the Include path
-/// costs, against the same shape on a non-polymorphic target (member-init pushdown). Run the class on
-/// the pre-fix commit for the "before" number: there the polymorphic arm used the member-init too, and
-/// returned derived rows as the declared type.
+/// #740: an expand whose TARGET is a TPH hierarchy (Include path) against the same shape on a
+/// non-polymorphic target (member-init pushdown). The model types are public so the derived type is in the EDM.
 /// Config is copied from <see cref="BareExpandCeilingBenchmarks"/>; read its remarks first.
 /// </summary>
 [Config(typeof(PolyBenchmarkConfig))]
@@ -161,13 +159,15 @@ public class PolymorphicExpandBenchmarks
         _client = ((IHost)_app).GetTestClient();
         _client.BaseAddress = new Uri(_client.BaseAddress!, "odata/");
 
-        // Both arms must return every kid row; the derived members are deliberately NOT gated here,
-        // so the same class can be run on the pre-fix commit.
+        // The polymorphic arms must carry the derived member and its @odata.type, or they measure the wrong path.
         foreach (string url in new[] { LevelsUrl, PolyLevelsUrl })
         {
             using HttpResponseMessage levels = await _client.GetAsync(url);
+            string levelsBody = await levels.Content.ReadAsStringAsync();
             if (!levels.IsSuccessStatusCode)
                 throw new InvalidOperationException($"{url} returned {(int)levels.StatusCode}.");
+            if (url == PolyLevelsUrl && (!levelsBody.Contains("Sparkle") || !levelsBody.Contains("@odata.type")))
+                throw new InvalidOperationException($"{url} lost the derived member or @odata.type.");
         }
 
         foreach (string url in new[] { PolyUrl, PlainUrl })
@@ -179,6 +179,8 @@ public class PolymorphicExpandBenchmarks
             int actual = System.Text.RegularExpressions.Regex.Matches(body, "\"ParentId\":").Count;
             if (actual != ParentCount * KidsPerParent)
                 throw new InvalidOperationException($"{url} returned {actual} kid rows, expected {ParentCount * KidsPerParent}.");
+            if (url == PolyUrl && (!body.Contains("Sparkle") || !body.Contains("@odata.type")))
+                throw new InvalidOperationException($"{url} lost the derived member or @odata.type.");
         }
     }
 

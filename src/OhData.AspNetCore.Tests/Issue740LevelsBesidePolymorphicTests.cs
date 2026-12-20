@@ -111,6 +111,7 @@ public sealed class Z740RPolyProfile : EntitySetProfile<int, Z740RPoly>
     {
         EntitySetName = "RPolys";
         ExpandEnabled = true;
+        SelectEnabled = true;
         FilterEnabled = true;
         OrderByEnabled = true;
         GetQueryable = () => db.RPolys.AsQueryable();
@@ -354,8 +355,7 @@ public sealed class Issue740LevelsBesidePolymorphicTests
     [Fact]
     public async Task NestedFilterOnAPolymorphicSelfReference_ExcludesTheFilteredRow()
     {
-        // Row 4 is also a root of this query; develop leaked it into kid 3's Buddies through tracked
-        // relationship fixup, so the Include path reads untracked.
+        // Row 4 is also a root of this query and must stay out of kid 3's Buddies.
         using var connection = new SqliteConnection("DataSource=:memory:");
         connection.Open();
         await using TestFixture fx = await BuildAsync(connection);
@@ -366,5 +366,54 @@ public sealed class Issue740LevelsBesidePolymorphicTests
         JsonElement kid3 = JsonDocument.Parse(body).RootElement.GetProperty("value").EnumerateArray()
             .Single(k => k.GetProperty("Id").GetInt32() == 3);
         Assert.Equal(0, kid3.GetProperty("Buddies").GetArrayLength());
+    }
+
+    [Fact]
+    public async Task ExplicitNestedExpandUnderAPolymorphicTarget_ServesDerivedMembersAtEachLevel()
+    {
+        // The remedy for a refused $levels under a polymorphic target.
+        using var connection = new SqliteConnection("DataSource=:memory:");
+        connection.Open();
+        await using TestFixture fx = await BuildAsync(connection);
+
+        (HttpStatusCode status, string body) = await GetAsync(
+            fx, "ZParents?$filter=Id eq 1&$expand=Kids($expand=Buddies($expand=Buddies))");
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        JsonElement kids = JsonDocument.Parse(body).RootElement.GetProperty("value")[0].GetProperty("Kids");
+        JsonElement buddy = kids.EnumerateArray().Single(k => k.GetProperty("Id").GetInt32() == 2)
+            .GetProperty("Buddies").EnumerateArray().Single();
+        Assert.Equal(3, buddy.GetProperty("Id").GetInt32());
+        Assert.Equal("B3", buddy.GetProperty("Sparkle").GetString());
+        Assert.Equal("#OhData.AspNetCore.Tests.Z740Special", buddy.GetProperty("@odata.type").GetString());
+        Assert.Equal(4, buddy.GetProperty("Buddies").EnumerateArray().Single().GetProperty("Id").GetInt32());
+    }
+
+    [Fact]
+    public async Task SelectBesideANonPolymorphicExpand_OnAPolymorphicRoot_IsServed()
+    {
+        // The fallback was taken for the root, so the $select projection is still applied (and declines).
+        using var connection = new SqliteConnection("DataSource=:memory:");
+        connection.Open();
+        await using TestFixture fx = await BuildAsync(connection);
+
+        (HttpStatusCode status, string body) = await GetAsync(fx, "RPolys?$select=Id&$expand=Cats");
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        JsonElement row = JsonDocument.Parse(body).RootElement.GetProperty("value")[0];
+        Assert.Equal(1, row.GetProperty("Cats").GetArrayLength());
+    }
+
+    [Fact]
+    public async Task ComputeInsideAnExpand_BesideAPolymorphicExpand_DoesNotPushDown()
+    {
+        using var connection = new SqliteConnection("DataSource=:memory:");
+        connection.Open();
+        await using TestFixture fx = await BuildAsync(connection);
+
+        (HttpStatusCode status, string body) = await GetAsync(
+            fx, "ZParents?$filter=Id eq 1&$expand=Kids,Subs($compute=Id add 1 as Next)");
+
+        Assert.True(status != HttpStatusCode.InternalServerError, body);
     }
 }
