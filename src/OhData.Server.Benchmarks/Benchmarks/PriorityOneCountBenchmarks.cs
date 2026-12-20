@@ -44,10 +44,8 @@ internal sealed class P1CountProfile : ODataEntitySetProfile<int, P1CountRow>
 }
 
 /// <summary>
-/// #748: what a Priority-1 <c>/$count</c> costs, bare and with <c>?$top=2</c> (the request whose
-/// answer changed), plus a <c>$filter</c> arm. Rows live in in-memory Sqlite so the count is a real
-/// <c>COUNT(*)</c>. Run on the pre-fix commit for the "before" number. Config copied from
-/// <c>PolymorphicExpandBenchmarks</c>.
+/// Cost of a Priority-1 <c>/$count</c>: bare, with <c>?$top=2</c>, and with a <c>$filter</c>.
+/// Rows live in in-memory Sqlite, so the count is a real <c>COUNT(*)</c>.
 /// </summary>
 [Config(typeof(P1CountConfig))]
 [MemoryDiagnoser]
@@ -102,7 +100,7 @@ public class PriorityOneCountBenchmarks
         _client = ((IHost)_app).GetTestClient();
         _client.BaseAddress = new Uri(_client.BaseAddress!, "odata/");
 
-        // Status only, not the number: the same class must run on the pre-fix commit, where $top=2 answers 2.
+        // Checks the status only, so the setup does not depend on the count it returns.
         foreach (string url in new[] { "P1CountRows/$count", "P1CountRows/$count?$top=2", "P1CountRows/$count?$filter=Id gt 500" })
         {
             using HttpResponseMessage response = await _client.GetAsync(url);
