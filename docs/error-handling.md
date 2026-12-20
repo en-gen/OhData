@@ -90,8 +90,7 @@ public class OrderProfile : EntitySetProfile<int, Order>
 The framework has **no compile-time dependency on any data-access library** and never will — it does
 not know what `DbUpdateConcurrencyException` is. You name the type; it only maps.
 
-When the constructor declares its rules unconditionally (the same rules at startup and on every request), they run on the profile instance of the **current request**, so a rule may read anything the profile's
-constructor was given - the scoped `AppDb db` above included. A rule declared in `AdvancedConfigure`, or one the constructor declares only under conditions that do not hold for the request, runs on the startup instance and must not read request-scoped state.
+Rules run on the profile instance of the **current request** whenever that instance holds any, so a rule declared in the constructor may read anything the constructor was given - the scoped `AppDb db` above included. Rules declared in `AdvancedConfigure` exist only on the startup instance, which runs them, so they must not read request-scoped state. A constructor that declares different rules depending on scoped state is mapped from the request's own set. Mapping is attempted only when the startup instance holds at least one rule.
 
 ## The rejections you can produce
 
