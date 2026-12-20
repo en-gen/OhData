@@ -52,9 +52,16 @@ public sealed class Z740Cat
     public List<Z740Cat> Children { get; set; } = new();
 }
 
+public sealed class Z740Holder
+{
+    public int Id { get; set; }
+    public List<Z740Parent> Parents { get; set; } = new();
+}
+
 public sealed class Z740Parent
 {
     public int Id { get; set; }
+    public int? HolderId { get; set; }
     public int? SuperId { get; set; }
     public string Tag { get; set; } = "";
     public List<Z740Parent> Subs { get; set; } = new();
@@ -66,6 +73,7 @@ public sealed class Z740Db : DbContext
     public Z740Db(DbContextOptions<Z740Db> o) : base(o) { }
     public DbSet<Z740Parent> Parents => Set<Z740Parent>();
     public DbSet<Z740Kid> Kids => Set<Z740Kid>();
+    public DbSet<Z740Holder> Holders => Set<Z740Holder>();
     public DbSet<Z740RPoly> RPolys => Set<Z740RPoly>();
     public DbSet<Z740Cat> Cats => Set<Z740Cat>();
 
@@ -75,6 +83,7 @@ public sealed class Z740Db : DbContext
         b.Entity<Z740Parent>().HasMany(p => p.Subs).WithOne().HasForeignKey(p => p.SuperId);
         b.Entity<Z740Kid>().HasMany(k => k.Buddies).WithOne().HasForeignKey(k => k.BuddyOfId);
         b.Entity<Z740Special>();
+        b.Entity<Z740Holder>().HasMany(h => h.Parents).WithOne().HasForeignKey(p => p.HolderId);
         b.Entity<Z740RPoly>().HasMany(r => r.Cats).WithOne().HasForeignKey(c => c.RPolyId);
         b.Entity<Z740Cat>().HasMany(c => c.Children).WithOne().HasForeignKey(c => c.CatOfId);
         b.Entity<Z740RDerived>();
@@ -109,6 +118,19 @@ public sealed class Z740RPolyProfile : EntitySetProfile<int, Z740RPoly>
     }
 }
 
+public sealed class Z740HolderProfile : EntitySetProfile<int, Z740Holder>
+{
+    public Z740HolderProfile(Z740Db db) : base(x => x.Id)
+    {
+        EntitySetName = "ZHolders";
+        ExpandEnabled = true;
+        OrderByEnabled = true;
+        FilterEnabled = true;
+        GetQueryable = () => db.Holders.AsQueryable();
+        HasMany(x => x.Parents);
+    }
+}
+
 public sealed class Z740KidProfile : EntitySetProfile<int, Z740Kid>
 {
     public Z740KidProfile(Z740Db db) : base(x => x.Id)
@@ -137,6 +159,7 @@ public sealed class Issue740LevelsBesidePolymorphicTests
             {
                 b.AddEntitySetProfile<Z740ParentProfile>();
                 b.AddEntitySetProfile<Z740KidProfile>();
+                b.AddEntitySetProfile<Z740HolderProfile>();
                 b.AddEntitySetProfile<Z740RPolyProfile>();
             },
             configureServices: s => s.AddDbContext<Z740Db>(o => o.UseSqlite(connection)));
@@ -146,7 +169,10 @@ public sealed class Issue740LevelsBesidePolymorphicTests
         db.Database.EnsureCreated();
 
         // Chain 1 -> 2 -> 3 -> 4 -> 5 through Subs, and a second root, 10.
-        db.Parents.Add(new Z740Parent { Id = 1, Tag = "root" });
+        db.Holders.Add(new Z740Holder { Id = 1 });
+        db.Holders.Add(new Z740Holder { Id = 2 });
+        db.SaveChanges();
+        db.Parents.Add(new Z740Parent { Id = 1, Tag = "root", HolderId = 1 });
         db.SaveChanges();
         for (int i = 2; i <= 5; i++)
         {
@@ -200,7 +226,7 @@ public sealed class Issue740LevelsBesidePolymorphicTests
             case JsonValueKind.Object:
                 sb.Append('{');
                 foreach (JsonProperty p in e.EnumerateObject()
-                             .Where(p => !(dropKids && (p.Name == "Kids" || p.Name == "Kids@odata.count")))
+                             .Where(p => p.Name != "Kids" && p.Name != "Kids@odata.count")
                              .OrderBy(p => p.Name, StringComparer.Ordinal))
                 {
                     sb.Append(p.Name).Append(':');
@@ -255,6 +281,29 @@ public sealed class Issue740LevelsBesidePolymorphicTests
         Assert.True(oracleStatus == HttpStatusCode.OK, "oracle: " + oracleBody);
         Assert.True(withStatus == HttpStatusCode.OK, withBody);
         Assert.Equal(Canonical(oracleBody), Canonical(withBody));
+    }
+
+    [Theory]
+    [InlineData("$filter=Id eq 1", "Subs($levels=2)")]
+    [InlineData("$filter=Id eq 1", "Subs($levels=2;$filter=Id ne 3)")]
+    [InlineData("$filter=Id gt 0", "Subs($levels=2;$filter=Tag ne 'L2')")]
+    public async Task LevelsBesideAPolymorphicExpandInsideANonPolymorphicLevel_MatchesTheSameRequestWithoutIt(
+        string root, string subs)
+    {
+        // Subs sits BESIDE the polymorphic Kids inside Parents, not under it.
+        using var connection = new SqliteConnection("DataSource=:memory:");
+        connection.Open();
+        await using TestFixture fx = await BuildAsync(connection);
+
+        (HttpStatusCode withStatus, string withBody) = await GetAsync(
+            fx, $"ZHolders?{root}&$orderby=Id&$expand=Parents($expand=Kids,{subs})");
+        (HttpStatusCode oracleStatus, string oracleBody) = await GetAsync(
+            fx, $"ZHolders?{root}&$orderby=Id&$expand=Parents($expand={subs})");
+
+        Assert.True(oracleStatus == HttpStatusCode.OK, "oracle: " + oracleBody);
+        Assert.True(withStatus == HttpStatusCode.OK, withBody);
+        Assert.Equal(Canonical(oracleBody), Canonical(withBody));
+        Assert.Contains("\"Sparkle\":\"SP\"", withBody, StringComparison.Ordinal);
     }
 
     [Fact]

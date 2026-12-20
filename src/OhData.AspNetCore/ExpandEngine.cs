@@ -4365,10 +4365,22 @@ internal static class ExpandEngine
         if (!string.Equals(ineligibilityReason, PolymorphicTargetIneligibility, StringComparison.Ordinal))
             return FindLevelsExpand(engaged);
 
+        return FindLevelsOnOrUnderPolymorphic(engaged, model, underPolymorphic: false);
+    }
+
+    // The first $levels node that targets a polymorphic type or lies beneath a polymorphic node.
+    private static EngagedExpand? FindLevelsOnOrUnderPolymorphic(
+        IReadOnlyList<EngagedExpand> engaged, IEdmModel model, bool underPolymorphic)
+    {
         foreach (EngagedExpand e in engaged)
         {
-            if (ReachesPolymorphicTarget(new[] { e }, model) && FindLevelsExpand(new[] { e }) is { } nested)
+            bool polymorphic = underPolymorphic || HasDerivedEntityTypes(model, e.Binding.ElementType);
+            if (e.Levels > 0 && polymorphic) return e;
+            if (e.Children is { Count: > 0 } kids
+                && FindLevelsOnOrUnderPolymorphic(kids, model, polymorphic) is { } nested)
+            {
                 return nested;
+            }
         }
         return null;
     }
