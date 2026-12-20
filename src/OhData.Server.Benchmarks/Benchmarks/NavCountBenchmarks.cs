@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net.Http;
+using System.Text.Json;
 using System.Threading.Tasks;
 using BenchmarkDotNet.Attributes;
 using BenchmarkDotNet.Configs;
@@ -45,9 +46,8 @@ internal sealed class NavCountParentProfile : EntitySetProfile<int, NavCountPare
 }
 
 /// <summary>
-/// #354: cost of <c>$count=true</c> on a navigation-collection read. OhData only: the MS benchmark
-/// host has no navigation-property action. Job config is copied from
-/// <see cref="ExpandComparisonBenchmarks"/> (pinned invocation count, floored warmup); see its remarks.
+/// A navigation-collection read with <c>$count=true</c>, <c>$skip=1</c> and <c>$orderby=Name</c> over the
+/// in-memory children. OhData only.
 /// </summary>
 [Config(typeof(NavCountConfig))]
 [MemoryDiagnoser]
@@ -99,6 +99,15 @@ public class NavCountBenchmarks
         string body = await response.Content.ReadAsStringAsync();
         if (!response.IsSuccessStatusCode || !body.Contains("\"Child 0", StringComparison.Ordinal))
             throw new InvalidOperationException($"nav read returned {(int)response.StatusCode}: {body}");
+
+        // $count ignores $skip, so the count is the full child set.
+        using JsonDocument doc = JsonDocument.Parse(body);
+        if (!doc.RootElement.TryGetProperty("@odata.count", out JsonElement count)
+            || count.ValueKind != JsonValueKind.Number
+            || count.GetInt32() != ChildCount)
+        {
+            throw new InvalidOperationException($"nav read @odata.count was not {ChildCount}: {body}");
+        }
     }
 
     [GlobalCleanup]
