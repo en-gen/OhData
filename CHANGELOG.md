@@ -811,7 +811,8 @@ status codes or headers.
   The entity `PUT` and `PATCH` routes mapped every `JsonException`, including one raised by a scoped profile constructor or inside a `Put`, upsert-create `Post`,
   `Patch` or `GetById` handler, the ETag selector or the response serializer, to a client error. Each now reaches the
   unhandled-exception filter and answers the same generic `500` as the collection `POST`; only reading and binding the
-  request body answers `400 InvalidBody`.
+  request body answers `400 InvalidBody`. **BREAKING:** a client that matched that `400 InvalidBody` for a handler
+  failure gets a generic `500 InternalServerError` with no echoed message; treat it as a server error.
 
 - **`$select` and `$expand` dropped every multi-word property under a snake_case or kebab-case naming policy (#768).**
   The selected names are EDM identifiers (`FirstName`) and the payload keys are policy-converted (`first_name`);
