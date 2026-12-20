@@ -807,6 +807,21 @@ status codes or headers.
 
 ### Fixed
 
+- **`$expand` over a polymorphic navigation target dropped the derived members and `@odata.type` (#740).**
+  A non-polymorphic entity expanding a navigation whose target is a TPH hierarchy rebuilt each child as the
+  declared type, so a derived child lost its own properties and its `@odata.type` under a `200`, where the
+  same row from its own entity set kept both (#529 fixed the root only). A request whose expand reaches a
+  polymorphic target at any depth is now served through EF Core `Include`/`ThenInclude`; requests with no
+  polymorphic target keep the projected single statement. `$levels` answers the #529 `400` under a
+  polymorphic root or under a polymorphic target; a `$levels` branch on a non-polymorphic self-reference
+  beside a polymorphic expand, under a non-polymorphic root, is served at its full requested depth, and
+  `$select` beside such an expand keeps the navigation populated. The Include path's `ThenInclude` also
+  picks its overload by the previous navigation's shape, so a reference navigation with a nested
+  collection (and the reverse) no longer answers `500` (#900).
+  **BREAKING:** `$levels` under a polymorphic target answers `400` where it answered `200` with the
+  derived members missing. Write the levels out as a nested `$expand` instead, for example
+  `Kids($expand=Buddies($expand=Buddies))`; written out, `$levels=N` costs N expand levels against
+  `MaxExpansionDepth` (default 3), so `Kids($expand=Buddies($levels=3))` written out is depth 4 and answers `400`.
 - **`$select` and `$expand` dropped every multi-word property under a snake_case or kebab-case naming policy (#768).**
   The selected names are EDM identifiers (`FirstName`) and the payload keys are policy-converted (`first_name`);
   they were compared case-insensitively, which only lines up for camelCase, so `$select=FirstName` answered `200`

@@ -2305,6 +2305,18 @@ internal static class ExpandEngine
             return false;
         }
 
+        // #740: the same refusal one level down. A member-init rebuilds a TPH-derived EXPANDED child as
+        // its declared type (derived members and @odata.type lost), at any depth, so a request whose
+        // expand reaches a polymorphic target leaves the projection and takes the Include path.
+        if (edmModel is not null && expandNavs is not null && ReachesPolymorphicTarget(expandNavs, edmModel))
+        {
+            ineligibilityReason = PolymorphicTargetIneligibility;
+            logger?.LogDebug(
+                "OhData: pushdown projection skipped for {EntitySet}: an expanded navigation targets a polymorphic type.",
+                source.EntitySetName);
+            return false;
+        }
+
         // Selected names can include expanded-navigation identifiers (ExtractSelectedProperties
         // keeps them for the JSON trim); those are not structural and are skipped here —
         // expansion loads via delegates correlated by the always-projected key. Nested $select
@@ -2680,7 +2692,7 @@ internal static class ExpandEngine
     // #206 phase 2 (optioned + multi-level expand): resolve a $expand item that targets a
     // delegate-less, pushdown-eligible navigation into an EngagedExpand (recursing into its own
     // nested $expand), or return false to DEFER the whole branch off the pushdown path (it then stays
-    // EDM-only for the request, exactly as before). Deferred cases: $search/$compute/$apply
+    // EDM-only for the request, exactly as before). Deferred cases: $compute/$apply ($search is refused earlier, #754)
     // (unsupported inside a pushed expand); a nested $expand whose child is delegate-backed, cyclic,
     // or a non-member-init-projectable type (the parent is deferred wholesale so a pushed branch is
     // delegate-less AND projectable end-to-end); an intermediate level whose element type cannot be
@@ -2699,7 +2711,7 @@ internal static class ExpandEngine
         if (remainingDepth < 1) return false;
         if (item.SearchOption is not null || item.ComputeOption is not null || item.ApplyOption is not null)
         {
-            return false; // $search/$compute/$apply inside an expand — not implemented on the pushdown path
+            return false; // $compute/$apply inside an expand — not implemented on the pushdown path
         }
 
         // $levels: bounded self-referential recursion over the binding BuildLevelsNavBinding
@@ -2849,6 +2861,20 @@ internal static class ExpandEngine
             }
             return false;
         });
+
+    internal const string PolymorphicTargetIneligibility =
+        "an expanded navigation targets a type with derived types in the EDM, and a member-init " +
+        "projection can only construct the declared type";
+
+    internal static bool ReachesPolymorphicTarget(IReadOnlyList<EngagedExpand> navs, IEdmModel model)
+    {
+        foreach (EngagedExpand nav in navs)
+        {
+            if (HasDerivedEntityTypes(model, nav.Binding.ElementType)) return true;
+            if (nav.Children is { Count: > 0 } kids && ReachesPolymorphicTarget(kids, model)) return true;
+        }
+        return false;
+    }
 
     private static bool IsMemberInitProjectable(Type elementType, IEdmModel model) =>
         s_memberInitProjectableCache.GetOrAdd((elementType, model), static key =>
@@ -4239,6 +4265,18 @@ internal static class ExpandEngine
     private static void CollectExpandPaths(
         EngagedExpand node, List<EngagedExpand> prefix, List<IReadOnlyList<EngagedExpand>> paths)
     {
+        if (node.Levels > 0)
+        {
+            // #740: $levels=N is N chained copies of the self-navigation (the budget is already resolved
+            // by ResolveLevelsBudget), each carrying the same options, exactly as ProcessLevels rewrites
+            // it for the projection path. A $levels item has no nested $expand, so the chain is a leaf.
+            int start = prefix.Count;
+            for (int i = 0; i < node.Levels; i++) prefix.Add(node with { Children = null });
+            paths.Add(prefix.ToArray());
+            prefix.RemoveRange(start, node.Levels);
+            return;
+        }
+
         prefix.Add(node);
         if (node.Children is { Count: > 0 })
         {
@@ -4314,11 +4352,35 @@ internal static class ExpandEngine
     // Include construction+execution, so this validation's specific/actionable ODataException message
     // reaches the client verbatim (via the route's outer ODataException handler) instead of being
     // caught and overwritten by the generic provider-failure catch around the real Include call.
-    // #616 narrowed this from "nested $expand OR $levels" to $levels alone: a nested $expand is now
-    // served by chaining ThenInclude (see ApplyIncludeFallback). $levels stays refused because its
-    // depth is decided per request by the data, so there is no statically-known nesting to build a
-    // chain from -- and the projection path's own $levels support (BuildLevelsNavAccess) works by
-    // emitting a Select per level, which filtered Include does not accept.
+    // #616 narrowed this to $levels alone: a nested $expand is served by chaining ThenInclude. When the
+    // fallback was taken only for a polymorphic target (#740), $levels is refused on or beneath a
+    // polymorphic node; any other $levels branch is unrolled into ThenInclude (see CollectExpandPaths).
+    internal static EngagedExpand? FindLevelsExpandForFallback(
+        IReadOnlyList<EngagedExpand> engaged, IEdmModel model, string? ineligibilityReason)
+    {
+        if (!string.Equals(ineligibilityReason, PolymorphicTargetIneligibility, StringComparison.Ordinal))
+            return FindLevelsExpand(engaged);
+
+        return FindLevelsOnOrUnderPolymorphic(engaged, model, underPolymorphic: false);
+    }
+
+    // The first $levels node that targets a polymorphic type or lies beneath a polymorphic node.
+    private static EngagedExpand? FindLevelsOnOrUnderPolymorphic(
+        IReadOnlyList<EngagedExpand> engaged, IEdmModel model, bool underPolymorphic)
+    {
+        foreach (EngagedExpand e in engaged)
+        {
+            bool polymorphic = underPolymorphic || HasDerivedEntityTypes(model, e.Binding.ElementType);
+            if (e.Levels > 0 && polymorphic) return e;
+            if (e.Children is { Count: > 0 } kids
+                && FindLevelsOnOrUnderPolymorphic(kids, model, polymorphic) is { } nested)
+            {
+                return nested;
+            }
+        }
+        return null;
+    }
+
     internal static EngagedExpand? FindLevelsExpand(IReadOnlyList<EngagedExpand> engaged)
     {
         foreach (EngagedExpand e in engaged)
@@ -4365,6 +4427,19 @@ internal static class ExpandEngine
         IEdmModel model, int? maxExpandTop, ODataQuerySettings binderSettings)
         where TModel : class
     {
+        // #740/#925: read untracked, so EF fixup cannot re-attach rows a filtered Include excluded
+        // (a self-referential branch loads the same rows as roots). Reads never save.
+        if (ReachesPolymorphicTarget(engaged, model)
+            && includeMethod.DeclaringType?.GetMethods(BindingFlags.Public | BindingFlags.Static)
+                .FirstOrDefault(m => m.Name == "AsNoTracking" && m.IsGenericMethodDefinition
+                    && m.GetGenericArguments().Length == 1 && m.GetParameters().Length == 1
+                    && m.GetParameters()[0].ParameterType.IsGenericType
+                    && m.GetParameters()[0].ParameterType.GetGenericTypeDefinition() == typeof(IQueryable<>))
+            is { } asNoTracking)
+        {
+            query = (IQueryable<TModel>)InvokeUnwrapped(asNoTracking.MakeGenericMethod(typeof(TModel)), query);
+        }
+
         var paths = new List<IReadOnlyList<EngagedExpand>>();
         foreach (EngagedExpand e in engaged)
         {
@@ -4391,7 +4466,11 @@ internal static class ExpandEngine
                 // collection throws "Translating this query requires the SQL APPLY operation, which is
                 // not supported on SQLite"; Where/OrderBy on the parent translates.
                 NavShapeBindings bound = BindNavShape(e.Filter, e.OrderBy, e.Binding.ElementType, model, binderSettings);
-                access = ApplyNavShape(access, e, e.Binding.ElementType, model, bound, maxExpandTop);
+                // A $levels copy defers $skip/$top and the MaxExpandTop bound to the JSON pass at every
+                // level, as BuildLevelsNavAccess does for the projection path.
+                access = e.Levels > 0
+                    ? ApplyNavShape(access, e, e.Binding.ElementType, model, bound, maxExpandTop: null, deferPagingToJson: true)
+                    : ApplyNavShape(access, e, e.Binding.ElementType, model, bound, maxExpandTop);
             }
 
             LambdaExpression lambda = Expression.Lambda(access, owner);
@@ -4408,11 +4487,14 @@ internal static class ExpandEngine
                 {
                     NavShapeBindings childBound =
                         BindNavShape(child.Filter, child.OrderBy, child.Binding.ElementType, model, binderSettings);
-                    childAccess = ApplyNavShape(
-                        childAccess, child, child.Binding.ElementType, model, childBound, maxExpandTop);
+                    childAccess = child.Levels > 0
+                        ? ApplyNavShape(childAccess, child, child.Binding.ElementType, model, childBound,
+                            maxExpandTop: null, deferPagingToJson: true)
+                        : ApplyNavShape(childAccess, child, child.Binding.ElementType, model, childBound, maxExpandTop);
                 }
 
-                MethodInfo? thenInclude = child.Binding.IsCollection
+                // The overload follows the PREVIOUS navigation's shape, not the child's.
+                MethodInfo? thenInclude = path[depth - 1].Binding.IsCollection
                     ? thenIncludeMethods.Collection
                     : thenIncludeMethods.Reference;
                 if (thenInclude is null)

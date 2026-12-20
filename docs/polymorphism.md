@@ -70,7 +70,11 @@ vanish. Were the projection composed anyway, `GET /Things` would emit
 have materialized the derived type even if the projection had wanted to.
 
 So a **polymorphic root is refused the projection** and served through EF Core's `Include` instead,
-which loads real entities and preserves each row's runtime type. That is invisible from the outside
+which loads real entities and preserves each row's runtime type. The same holds when the polymorphic
+type is an **expanded target** at any depth, reached from a non-polymorphic root: a request whose
+expand tree touches one leaves the projection as a whole (the plain navigations in that request ride
+the same `Include` statement), and a derived child keeps its own members and `@odata.type`. A request
+with no polymorphic target keeps the single projected statement. That is invisible from the outside
 except in the ways below.
 
 ### What works
@@ -78,6 +82,7 @@ except in the ways below.
 | | |
 |---|---|
 | `$filter`, `$orderby`, `$select`, `$top`, `$skip`, `$count` | unchanged |
+| `$select` beside `$expand` of a polymorphic type | yes — the navigation stays populated, with derived members and `@odata.type` |
 | `$expand=Nav` | yes — a filtered `Include` |
 | `$expand=Nav($filter=…;$orderby=…;$top=…)` | yes, pushed to SQL |
 | `$expand=Nav($expand=Deeper)` | yes — chained `ThenInclude` |
@@ -85,10 +90,15 @@ except in the ways below.
 
 ### What does not
 
-**`$levels` is refused with `400`.** Its depth is decided per request by the data, so there is no
-statically-known nesting to build an `Include` chain from — and the projection path serves it by
-emitting a `Select` per level, which a filtered `Include` does not accept. The error names `$levels`
-specifically.
+**`$levels` is refused with `400` on a polymorphic root and beneath a polymorphic expand** (a
+self-reference of a polymorphic type is itself one). The error names `$levels` specifically. Write the
+levels out as a nested `$expand` instead.
+
+A `$levels` branch on a non-polymorphic self-reference **beside** a polymorphic expand (a sibling, at any
+depth) is served: the requested depth is unrolled into chained `ThenInclude` calls, each level carrying the same
+`$filter`/`$orderby`, with `$skip`/`$top`, `$count` and `$select` applied to the result exactly as on the
+projection path. Such a request is read untracked, so a row a level's `$filter` excluded cannot be wired
+back in by change-tracker fixup.
 
 **A very deep nested `$expand` may hit a provider limit** that the projection path would not. A
 windowed parent collection beside a nested collection requires `SQL APPLY`, which SQLite cannot emit;
