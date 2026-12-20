@@ -809,9 +809,11 @@ status codes or headers.
 
 - **BREAKING: a nested `$search` inside a navigation `$expand` item was silently dropped (#754).**
   `$expand=Lines($search=x)` answered `200` with every child on a delegate navigation, and on other
-  navigations either every child or none. It is now refused with `501 UnsupportedQueryOption` before any
-  handler runs, on the collection, single-entity and `GetAll` routes (OData Part 1 §9.3.1, §11.2.5); the exception is a by-key request on a profile with
-  `Read.RequireResource()`, where the resource-loading `GetById` runs first and may answer `404` before the
+  navigations either every child or none. It is now refused with `501 UnsupportedQueryOption` before the
+  entity-set or navigation handler runs, on the collection (including a Priority-1 profile), single-entity and `GetAll` routes (OData Part 1 §9.3.1, §11.2.5).
+  An earlier validation still answers first when it also refuses the request (a malformed option, a disallowed
+  property, a nested `$top` over `MaxExpandTop`), and a by-key request on a profile with
+  `Read.RequireResource()` runs the resource-loading `GetById` first, which may answer `404` before the
   gate (#916).
   A client that sent it must remove the nested `$search`, or search the child collection separately.
 - **`$select` and `$expand` dropped every multi-word property under a snake_case or kebab-case naming policy (#768).**
