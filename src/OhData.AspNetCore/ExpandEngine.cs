@@ -4352,13 +4352,9 @@ internal static class ExpandEngine
     // Include construction+execution, so this validation's specific/actionable ODataException message
     // reaches the client verbatim (via the route's outer ODataException handler) instead of being
     // caught and overwritten by the generic provider-failure catch around the real Include call.
-    // #616 narrowed this from "nested $expand OR $levels" to $levels alone: a nested $expand is now
-    // served by chaining ThenInclude (see ApplyIncludeFallback). $levels stays refused because its
-    // depth is decided per request by the data, so there is no statically-known nesting to build a
-    // chain from -- and the projection path's own $levels support (BuildLevelsNavAccess) works by
-    // emitting a Select per level, which filtered Include does not accept.
-    // When the Include fallback was taken ONLY because an expand reaches a polymorphic target (#740),
-    // $levels is refused only inside a branch that reaches one; a sibling $levels branch is served.
+    // #616 narrowed this to $levels alone: a nested $expand is served by chaining ThenInclude. When the
+    // fallback was taken only for a polymorphic target (#740), $levels is refused on or beneath a
+    // polymorphic node; any other $levels branch is unrolled into ThenInclude (see CollectExpandPaths).
     internal static EngagedExpand? FindLevelsExpandForFallback(
         IReadOnlyList<EngagedExpand> engaged, IEdmModel model, string? ineligibilityReason)
     {

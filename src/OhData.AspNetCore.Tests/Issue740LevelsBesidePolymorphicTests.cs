@@ -24,6 +24,16 @@ public class Z740Kid
     public int? BuddyOfId { get; set; }
     public string Name { get; set; } = "";
     public List<Z740Kid> Buddies { get; set; } = new();
+    public List<Z740Box> Boxes { get; set; } = new();
+}
+
+// Non-polymorphic, with a non-polymorphic self-reference, reached through the polymorphic Kids.
+public sealed class Z740Box
+{
+    public int Id { get; set; }
+    public int? KidId { get; set; }
+    public int? OuterId { get; set; }
+    public List<Z740Box> Inner { get; set; } = new();
 }
 
 public sealed class Z740Special : Z740Kid
@@ -74,6 +84,7 @@ public sealed class Z740Db : DbContext
     public DbSet<Z740Parent> Parents => Set<Z740Parent>();
     public DbSet<Z740Kid> Kids => Set<Z740Kid>();
     public DbSet<Z740Holder> Holders => Set<Z740Holder>();
+    public DbSet<Z740Box> Boxes => Set<Z740Box>();
     public DbSet<Z740RPoly> RPolys => Set<Z740RPoly>();
     public DbSet<Z740Cat> Cats => Set<Z740Cat>();
 
@@ -83,6 +94,8 @@ public sealed class Z740Db : DbContext
         b.Entity<Z740Parent>().HasMany(p => p.Subs).WithOne().HasForeignKey(p => p.SuperId);
         b.Entity<Z740Kid>().HasMany(k => k.Buddies).WithOne().HasForeignKey(k => k.BuddyOfId);
         b.Entity<Z740Special>();
+        b.Entity<Z740Kid>().HasMany(k => k.Boxes).WithOne().HasForeignKey(x => x.KidId);
+        b.Entity<Z740Box>().HasMany(x => x.Inner).WithOne().HasForeignKey(x => x.OuterId);
         b.Entity<Z740Holder>().HasMany(h => h.Parents).WithOne().HasForeignKey(p => p.HolderId);
         b.Entity<Z740RPoly>().HasMany(r => r.Cats).WithOne().HasForeignKey(c => c.RPolyId);
         b.Entity<Z740Cat>().HasMany(c => c.Children).WithOne().HasForeignKey(c => c.CatOfId);
@@ -96,6 +109,7 @@ public sealed class Z740ParentProfile : EntitySetProfile<int, Z740Parent>
     {
         EntitySetName = "ZParents";
         ExpandEnabled = true;
+        MaxExpansionDepth = 6;
         SelectEnabled = true;
         OrderByEnabled = true;
         FilterEnabled = true;
@@ -193,6 +207,10 @@ public sealed class Issue740LevelsBesidePolymorphicTests
         db.Kids.Add(new Z740Kid { Id = 1, ParentId = 1, Name = "plain" });
         db.Kids.Add(new Z740Special { Id = 2, ParentId = 1, Name = "special", Sparkle = "SP" });
         db.SaveChanges();
+        db.Boxes.Add(new Z740Box { Id = 1, KidId = 2 });
+        db.SaveChanges();
+        db.Boxes.Add(new Z740Box { Id = 2, OuterId = 1 });
+        db.SaveChanges();
         db.Kids.Add(new Z740Special { Id = 3, BuddyOfId = 2, Name = "buddy", Sparkle = "B3" });
         db.Kids.Add(new Z740Kid { Id = 4, BuddyOfId = 3, Name = "buddy2" });
         db.SaveChanges();
@@ -207,31 +225,32 @@ public sealed class Issue740LevelsBesidePolymorphicTests
 
     // The rows with property names sorted, the polymorphic sibling dropped, and OData control information
     // at the envelope ignored, so the two responses compare byte for byte on everything they share.
-    private static string Canonical(string body)
+    private static string Canonical(string body, int kidsDepth = 0)
     {
         JsonElement value = JsonDocument.Parse(body).RootElement.GetProperty("value");
         var sb = new StringBuilder();
         foreach (JsonElement row in value.EnumerateArray())
         {
-            Write(sb, row, dropKids: true);
+            Write(sb, row, depth: 0, kidsDepth);
             sb.Append('\n');
         }
 
         return sb.ToString();
     }
 
-    private static void Write(StringBuilder sb, JsonElement e, bool dropKids)
+    // Kids is dropped only from objects at kidsDepth (the level whose oracle request cannot carry it).
+    private static void Write(StringBuilder sb, JsonElement e, int depth, int kidsDepth)
     {
         switch (e.ValueKind)
         {
             case JsonValueKind.Object:
                 sb.Append('{');
                 foreach (JsonProperty p in e.EnumerateObject()
-                             .Where(p => p.Name != "Kids" && p.Name != "Kids@odata.count")
+                             .Where(p => depth != kidsDepth || (p.Name != "Kids" && p.Name != "Kids@odata.count"))
                              .OrderBy(p => p.Name, StringComparer.Ordinal))
                 {
                     sb.Append(p.Name).Append(':');
-                    Write(sb, p.Value, dropKids: false);
+                    Write(sb, p.Value, depth + 1, kidsDepth);
                     sb.Append(',');
                 }
 
@@ -241,7 +260,7 @@ public sealed class Issue740LevelsBesidePolymorphicTests
                 sb.Append('[');
                 foreach (JsonElement item in e.EnumerateArray())
                 {
-                    Write(sb, item, dropKids: false);
+                    Write(sb, item, depth, kidsDepth);
                     sb.Append(',');
                 }
 
@@ -303,7 +322,7 @@ public sealed class Issue740LevelsBesidePolymorphicTests
 
         Assert.True(oracleStatus == HttpStatusCode.OK, "oracle: " + oracleBody);
         Assert.True(withStatus == HttpStatusCode.OK, withBody);
-        Assert.Equal(Canonical(oracleBody), Canonical(withBody));
+        Assert.Equal(Canonical(oracleBody, kidsDepth: 1), Canonical(withBody, kidsDepth: 1));
         Assert.Contains("\"Sparkle\":\"SP\"", withBody, StringComparison.Ordinal);
     }
 
@@ -415,5 +434,20 @@ public sealed class Issue740LevelsBesidePolymorphicTests
             fx, "ZParents?$filter=Id eq 1&$expand=Kids,Subs($compute=Id add 1 as Next)");
 
         Assert.True(status != HttpStatusCode.InternalServerError, body);
+    }
+
+    [Fact]
+    public async Task LevelsOnANonPolymorphicSelfReference_BeneathAPolymorphicNode_StillAnswers400()
+    {
+        // Inner is not polymorphic, but it lies beneath the polymorphic Kids.
+        using var connection = new SqliteConnection("DataSource=:memory:");
+        connection.Open();
+        await using TestFixture fx = await BuildAsync(connection);
+
+        (HttpStatusCode status, string body) = await GetAsync(
+            fx, "ZParents?$filter=Id eq 1&$expand=Kids($expand=Boxes($expand=Inner($levels=2)))");
+
+        Assert.Equal(HttpStatusCode.BadRequest, status);
+        Assert.Contains("$levels", body, StringComparison.Ordinal);
     }
 }
