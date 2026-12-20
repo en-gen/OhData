@@ -90,6 +90,19 @@ public class OrderProfile : EntitySetProfile<int, Order>
 The framework has **no compile-time dependency on any data-access library** and never will — it does
 not know what `DbUpdateConcurrencyException` is. You name the type; it only maps.
 
+Declare the same rules every time, in one of two places:
+
+- **In the constructor, unconditionally.** The rules run on the current request's profile instance, so they may read anything the constructor was given, the scoped `AppDb db` above included.
+- **In `AdvancedConfigure`.** The rules exist only on the instance built at startup and run there, so they must not read request-scoped state. They run only when the request's instance declares no rules of its own (see the table).
+
+Avoid declaring rules under a condition that can differ between startup and a request. Which rules apply then depends on both instances:
+
+| Startup instance | Request instance | Rules used |
+|---|---|---|
+| no rules | any | none |
+| has rules | has rules | the request instance's only |
+| has rules | no rules | the startup instance's |
+
 ## The rejections you can produce
 
 `OhDataResult`'s constructor is private and the factory set is closed, so a status the framework

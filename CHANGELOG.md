@@ -807,6 +807,7 @@ status codes or headers.
 
 ### Fixed
 
+- **`ConfigureExceptions` rules declared unconditionally in the constructor now run on the request's profile instance (#792).** A rule reading a scoped service sees the request's instance, and one touching an injected `DbContext` maps instead of answering `500`. See the guide for rules declared conditionally or in `AdvancedConfigure`.
 - **`$select` and `$expand` dropped every multi-word property under a snake_case or kebab-case naming policy (#768).**
   The selected names are EDM identifiers (`FirstName`) and the payload keys are policy-converted (`first_name`);
   they were compared case-insensitively, which only lines up for camelCase, so `$select=FirstName` answered `200`
