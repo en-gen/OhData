@@ -807,18 +807,19 @@ status codes or headers.
 
 ### Fixed
 
-- **A nested `$skip` on a delegate-backed navigation paired each child with the wrong grandchild (#736).**
-  `$expand=Lines($skip=1;$expand=Product)` windowed the serialized array but not the CLR list behind it, so line 11
-  carried product 10 and the grandchild delegate was called with keys of skipped rows. The delegate result is now
-  windowed as a list before serialization; `@odata.count` still reports the full filtered total. A nested `$top`
-  larger than the collection no longer overflows the window.
-
+- **`ConfigureExceptions` rules declared unconditionally in the constructor now run on the request's profile instance (#792).** A rule reading a scoped service sees the request's instance, and one touching an injected `DbContext` maps instead of answering `500`. See the guide for rules declared conditionally or in `AdvancedConfigure`.
 - **`$select` and `$expand` dropped every multi-word property under a snake_case or kebab-case naming policy (#768).**
   The selected names are EDM identifiers (`FirstName`) and the payload keys are policy-converted (`first_name`);
   they were compared case-insensitively, which only lines up for camelCase, so `$select=FirstName` answered `200`
   with empty objects. The strip now resolves each selected name to the key the serializer wrote for that CLR
   member (the serializer contract of each row's runtime type, so `[JsonPropertyName]`, the policy and host modifiers are all honoured) and compares key to key, on the
   collection, by-key, navigation-collection, nested-`$select` and pushed `$expand`/`$levels` paths.
+
+- **A nested `$skip` on a delegate-backed navigation paired each child with the wrong grandchild (#736).**
+  `$expand=Lines($skip=1;$expand=Product)` windowed the serialized array but not the CLR list behind it, so line 11
+  carried product 10 and the grandchild delegate was called with keys of skipped rows. The delegate result is now
+  windowed as a list before serialization; `@odata.count` still reports the full filtered total. A nested `$top`
+  larger than the collection no longer overflows the window.
 
 - **A `MappedEntitySetProfile` `GET /Set/$count` returned `MappedPageSize` instead of the total (#759).**
   The route counted the handler's windowed page. The mapped handler now recognises the count route
